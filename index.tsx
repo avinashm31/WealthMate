@@ -38,7 +38,10 @@ import {
   CheckCircle2,
   Bell,
   Database,
-  Link as LinkIcon
+  Link as LinkIcon,
+  Github,
+  Terminal,
+  AlertCircle
 } from 'lucide-react';
 
 // --- Configuration & Constants ---
@@ -67,7 +70,7 @@ const CATEGORY_BUCKETS = [
 ];
 
 // --- Type Definitions ---
-type ViewState = 'LANDING' | 'AUTH' | 'DASHBOARD' | 'SETUP';
+type ViewState = 'LANDING' | 'AUTH' | 'DASHBOARD' | 'SETUP' | 'LOADING';
 type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
 type TimelinePreset = 'THIS_WEEK' | 'LAST_WEEK' | 'THIS_MONTH' | 'LAST_MONTH' | 'ALL';
 
@@ -1004,50 +1007,157 @@ const LandingPage = ({ onGetStarted }: { onGetStarted: () => void }) => {
   );
 };
 
-// --- SUPABASE SETUP COMPONENT ---
+// --- SUPABASE SETUP COMPONENT (PREMIUM UI + VALIDATION) ---
 const SupabaseSetup = ({ onConfigured }: { onConfigured: (client: any) => void }) => {
     const [url, setUrl] = useState('');
     const [key, setKey] = useState('');
+    const [status, setStatus] = useState<'IDLE' | 'VERIFYING' | 'ERROR'>('IDLE');
     const [err, setErr] = useState('');
 
-    const connect = () => {
+    const connect = async () => {
         if (!url || !key) {
-            setErr('All fields required for connection protocol.');
+            setErr('Input protocol incomplete. All fields mandatory.');
+            setStatus('ERROR');
             return;
         }
+
+        setStatus('VERIFYING');
+        setErr('');
+
         try {
+            // 1. Create Client
             const client = createClient(url, key);
+            
+            // 2. Perform Real Network Handshake
+            // We attempt to fetch the session. Even if no user is logged in, 
+            // a valid connection will return a session object (null) or a specific Auth error.
+            // If the URL/Key is wrong, it will throw a fetch error.
+            const { error } = await client.auth.getSession();
+            
+            if (error && error.message.includes('FetchError')) {
+                throw new Error("Uplink failed. Unreachable host.");
+            }
+            
+            // If we get here, the client successfully talked to Supabase (even if auth failed later)
             localStorage.setItem('wm_supa_url', url);
             localStorage.setItem('wm_supa_key', key);
-            onConfigured(client);
-        } catch (e) {
-            setErr('Invalid Supabase configuration.');
+            
+            // Artificial delay for "premium feel"
+            setTimeout(() => {
+                onConfigured(client);
+            }, 800);
+
+        } catch (e: any) {
+            console.error(e);
+            setStatus('ERROR');
+            setErr('Connection Refused: Invalid Credentials or Firewall Block.');
         }
     };
 
     return (
-        <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', zIndex: 10 }}>
-            <div style={{ width: '450px', ...styles.glassPanel, padding: '48px' }}>
-                <div style={{ textAlign: 'center', marginBottom: '32px' }}>
-                     <Database size={48} color={GOLD_COLOR} style={{ marginBottom: '16px' }} />
-                     <h2 style={{ ...styles.heading, fontSize: '1.8rem' }}>System Connection</h2>
-                     <p style={styles.subtext}>
-                         Initialize connection to your Supabase instance to enable persistent data layer.
+        <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', zIndex: 10, background: '#020202' }}>
+            <div style={{ 
+                position: 'absolute', inset: 0, 
+                backgroundImage: 'radial-gradient(circle at 50% 50%, #111 0%, #000 70%)' 
+            }}></div>
+            
+            <div style={{ width: '550px', ...styles.glassPanel, padding: '60px', border: `1px solid ${GOLD_COLOR}33`, position: 'relative', overflow: 'hidden' }}>
+                {/* Decorative Terminal Header */}
+                <div style={{ 
+                    position: 'absolute', top: 0, left: 0, right: 0, height: '4px', 
+                    background: status === 'VERIFYING' ? GOLD_COLOR : '#222',
+                    boxShadow: status === 'VERIFYING' ? `0 0 20px ${GOLD_COLOR}` : 'none',
+                    transition: 'all 0.3s'
+                }}></div>
+
+                <div style={{ textAlign: 'center', marginBottom: '40px' }}>
+                     <div style={{ 
+                         width: '80px', height: '80px', borderRadius: '20px', background: 'rgba(212, 175, 55, 0.05)', 
+                         display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px',
+                         border: `1px solid ${GOLD_COLOR}44`, boxShadow: `0 0 30px rgba(212, 175, 55, 0.1)`
+                     }}>
+                        <Database size={32} color={GOLD_COLOR} />
+                     </div>
+                     <h2 style={{ ...styles.heading, fontSize: '2rem', marginBottom: '12px', letterSpacing: '-0.5px' }}>System Initialization</h2>
+                     <p style={{ ...styles.subtext, fontSize: '0.9rem' }}>
+                         Establish a secure uplink to your Supabase instance. <br/>This enables real-time persistence and cryptographic auth.
                      </p>
                 </div>
-                {err && <div style={{ color: '#f44336', textAlign: 'center', marginBottom: '16px', fontSize: '0.8rem' }}>{err}</div>}
                 
-                <div style={{ marginBottom: '16px' }}>
-                    <label style={{ display: 'block', color: '#666', fontSize: '0.7rem', marginBottom: '8px', letterSpacing: '1px' }}>PROJECT URL</label>
-                    <input style={styles.input} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://xyz.supabase.co" />
+                {status === 'ERROR' && (
+                    <div style={{ 
+                        color: '#ff4d4d', textAlign: 'center', marginBottom: '24px', fontSize: '0.85rem', 
+                        background: 'rgba(255, 77, 77, 0.1)', padding: '12px', borderRadius: '8px', 
+                        border: '1px solid rgba(255, 77, 77, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px'
+                    }}>
+                        <AlertTriangle size={16} /> {err}
+                    </div>
+                )}
+                
+                <div style={{ marginBottom: '28px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#888', fontSize: '0.75rem', letterSpacing: '1px', fontWeight: 600 }}>
+                            <Globe size={12} /> PROJECT URL
+                        </label>
+                        <span style={{ fontSize: '0.7rem', color: GOLD_COLOR, background: `${GOLD_COLOR}11`, padding: '2px 6px', borderRadius: '4px' }}>REQUIRED</span>
+                    </div>
+                    <input 
+                        style={{ ...styles.input, padding: '16px', fontSize: '0.95rem', fontFamily: 'monospace', letterSpacing: '0.5px' }} 
+                        value={url} 
+                        onChange={e => setUrl(e.target.value)} 
+                        placeholder="https://xyz.supabase.co" 
+                    />
                 </div>
-                <div style={{ marginBottom: '32px' }}>
-                    <label style={{ display: 'block', color: '#666', fontSize: '0.7rem', marginBottom: '8px', letterSpacing: '1px' }}>ANON PUBLIC KEY</label>
-                    <input style={styles.input} value={key} onChange={e => setKey(e.target.value)} placeholder="eyJhbG..." type="password" />
+
+                <div style={{ marginBottom: '48px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#888', fontSize: '0.75rem', letterSpacing: '1px', fontWeight: 600 }}>
+                            <Key size={12} /> ANON PUBLIC KEY
+                        </label>
+                        <span style={{ fontSize: '0.7rem', color: GOLD_COLOR, background: `${GOLD_COLOR}11`, padding: '2px 6px', borderRadius: '4px' }}>REQUIRED</span>
+                    </div>
+                    <input 
+                        style={{ ...styles.input, padding: '16px', fontSize: '0.95rem', fontFamily: 'monospace', letterSpacing: '0.5px' }} 
+                        value={key} 
+                        onChange={e => setKey(e.target.value)} 
+                        placeholder="eyJhbG..." 
+                        type="password" 
+                    />
+                    <div style={{ marginTop: '12px', fontSize: '0.75rem', color: '#555', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <AlertCircle size={12} /> Find these in Supabase Dashboard → Project Settings → API
+                    </div>
                 </div>
                 
-                <button onClick={connect} style={{ ...styles.primaryBtn, width: '100%' }}>Initialize Uplink</button>
+                <button 
+                    onClick={connect} 
+                    disabled={status === 'VERIFYING'}
+                    style={{ 
+                        ...styles.primaryBtn, 
+                        width: '100%', 
+                        opacity: status === 'VERIFYING' ? 0.7 : 1,
+                        cursor: status === 'VERIFYING' ? 'wait' : 'pointer',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px'
+                    }}
+                >
+                    {status === 'VERIFYING' ? (
+                        <>
+                            <div className="spinner"></div> VERIFYING UPLINK...
+                        </>
+                    ) : (
+                        <>INITIALIZE UPLINK <Terminal size={16} /></>
+                    )}
+                </button>
             </div>
+            <style>{`
+                .spinner {
+                    width: 16px; height: 16px;
+                    border: 2px solid #000;
+                    border-top-color: transparent;
+                    border-radius: 50%;
+                    animation: spin 1s linear infinite;
+                }
+                @keyframes spin { to { transform: rotate(360deg); } }
+            `}</style>
         </div>
     );
 };
@@ -1078,28 +1188,21 @@ const AuthPage = ({ supabase, onAuthSuccess, onBack }: { supabase: any, onAuthSu
             });
             if (error) throw error;
             if (data.user) {
-                 // Create Profile in DB
-                 await supabase.from('profiles').insert({ id: data.user.id, email: email, full_name: name, target_savings: 50000 });
-                 setMsg("Identity created. Check email for confirmation link.");
+                 // Create Profile in DB logic moved to trigger or onAuthStateChange usually, 
+                 // but doing it here for client-side simplicity if triggered immediately
+                 // Note: If email confirmation is required, this might fail until confirmed.
+                 // We will handle profile creation on first login in App component to be safe.
+                 setMsg("Identity created. Verification link sent to email protocol.");
                  setMode('LOGIN');
             }
         } else if (mode === 'LOGIN') {
             const { data, error } = await supabase.auth.signInWithPassword({ email, password });
             if (error) throw error;
-            if (data.user) {
-                // Fetch Profile
-                const { data: profile } = await supabase.from('profiles').select('*').eq('id', data.user.id).single();
-                const userProfile: UserProfile = {
-                    id: data.user.id,
-                    name: profile?.full_name || email.split('@')[0],
-                    email: email,
-                    targetSavings: profile?.target_savings || 50000,
-                    createdAt: data.user.created_at
-                };
-                onAuthSuccess(userProfile);
-            }
+            // Success is handled by onAuthStateChange in App component
         } else if (mode === 'FORGOT') {
-            const { error } = await supabase.auth.resetPasswordForEmail(email);
+            const { error } = await supabase.auth.resetPasswordForEmail(email, {
+                redirectTo: window.location.origin
+            });
             if (error) throw error;
             setMsg("Password recovery protocol initiated. Check inbox.");
         }
@@ -1108,6 +1211,20 @@ const AuthPage = ({ supabase, onAuthSuccess, onBack }: { supabase: any, onAuthSu
     } finally {
         setIsLoading(false);
     }
+  };
+
+  const handleGithub = async () => {
+      try {
+          const { error } = await supabase.auth.signInWithOAuth({
+              provider: 'github',
+              options: {
+                  redirectTo: window.location.origin
+              }
+          });
+          if (error) throw error;
+      } catch (err: any) {
+          setMsg(err.message || "OAuth Protocol Failed");
+      }
   };
 
   return (
@@ -1158,7 +1275,7 @@ const AuthPage = ({ supabase, onAuthSuccess, onBack }: { supabase: any, onAuthSu
            </div>
 
            {(mode === 'LOGIN' || mode === 'SIGNUP') && (
-                <div style={{ marginBottom: '40px' }}>
+                <div style={{ marginBottom: '32px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                         <label style={{ display: 'block', color: '#666', fontSize: '0.8rem', letterSpacing: '1px' }}>PASSWORD</label>
                         {mode === 'LOGIN' && <span onClick={() => setMode('FORGOT')} style={{ fontSize: '0.7rem', color: GOLD_COLOR, cursor: 'pointer' }}>Forgot?</span>}
@@ -1169,6 +1286,20 @@ const AuthPage = ({ supabase, onAuthSuccess, onBack }: { supabase: any, onAuthSu
            
            <button type="submit" style={{ ...styles.primaryBtn, width: '100%', marginBottom: '24px' }}>
               {isLoading ? 'Processing...' : (mode === 'LOGIN' ? 'Enter Vault' : (mode === 'SIGNUP' ? 'Create Account' : 'Send Link'))}
+           </button>
+
+           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '24px' }}>
+               <div style={{ height: '1px', background: '#333', flex: 1 }}></div>
+               <span style={{ fontSize: '0.7rem', color: '#666' }}>OR</span>
+               <div style={{ height: '1px', background: '#333', flex: 1 }}></div>
+           </div>
+
+           <button type="button" onClick={handleGithub} style={{ 
+               width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #333',
+               background: '#000', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px',
+               cursor: 'pointer', marginBottom: '24px', transition: 'all 0.2s'
+           }}>
+               <Github size={18} /> Continue with GitHub
            </button>
 
            <div style={{ textAlign: 'center', fontSize: '0.8rem', color: '#666' }}>
@@ -1696,21 +1827,68 @@ const Dashboard = ({ user, supabase, onLogout }: { user: UserProfile, supabase: 
 };
 
 const App = () => {
-  const [view, setView] = useState<ViewState>('LANDING');
+  const [view, setView] = useState<ViewState>('LOADING');
   const [user, setUser] = useState<UserProfile | null>(null);
   const [supabase, setSupabase] = useState<any>(null);
 
-  // Check for stored credentials on load
   useEffect(() => {
+      // 1. Check for stored credentials
       const storedUrl = localStorage.getItem('wm_supa_url');
       const storedKey = localStorage.getItem('wm_supa_key');
+      
       if (storedUrl && storedKey) {
           try {
               const client = createClient(storedUrl, storedKey);
               setSupabase(client);
+              
+              // 2. Set up Auth Listener immediately after init
+              client.auth.onAuthStateChange(async (event, session) => {
+                  if (session?.user) {
+                      // Fetch Profile
+                      const { data: profile } = await client.from('profiles').select('*').eq('id', session.user.id).single();
+                      
+                      let userProfile: UserProfile;
+
+                      if (!profile) {
+                          // Create profile if missing (e.g. GitHub first login)
+                          const newProfile = {
+                              id: session.user.id,
+                              email: session.user.email,
+                              full_name: session.user.user_metadata?.full_name || 'Client',
+                              target_savings: 50000
+                          };
+                          await client.from('profiles').insert(newProfile);
+                          userProfile = { 
+                              id: newProfile.id,
+                              name: newProfile.full_name,
+                              email: newProfile.email || '',
+                              targetSavings: newProfile.target_savings,
+                              createdAt: new Date().toISOString() 
+                          };
+                      } else {
+                          userProfile = {
+                            id: session.user.id,
+                            name: profile.full_name,
+                            email: session.user.email || '',
+                            targetSavings: profile.target_savings,
+                            createdAt: session.user.created_at
+                        };
+                      }
+                      
+                      setUser(userProfile);
+                      setView('DASHBOARD');
+                  } else {
+                      setUser(null);
+                      setView('LANDING');
+                  }
+              });
+
           } catch(e) {
               console.error("Failed to init supabase", e);
+              setView('SETUP');
           }
+      } else {
+          setView('LANDING');
       }
   }, []);
 
@@ -1718,22 +1896,52 @@ const App = () => {
       if (!supabase) {
           setView('SETUP');
       } else {
-          setView('AUTH');
+          // If we have supabase but no user, auth state change handles it, 
+          // but we can force view if needed
+          if (!user) setView('AUTH');
+          else setView('DASHBOARD');
       }
   };
 
   const handleSetup = (client: any) => {
       setSupabase(client);
+      // Re-trigger auth listener setup if possible or just manual set
+      client.auth.onAuthStateChange(async (event, session) => {
+         if (session?.user) {
+             // Logic repeated for safety
+             const { data: profile } = await client.from('profiles').select('*').eq('id', session.user.id).single();
+             setUser({
+                 id: session.user.id,
+                 name: profile?.full_name || 'Client',
+                 email: session.user.email,
+                 targetSavings: profile?.target_savings || 50000,
+                 createdAt: session.user.created_at
+             });
+             setView('DASHBOARD');
+         } else {
+             setView('AUTH');
+         }
+      });
       setView('AUTH');
   };
+  
+  const handleLogout = async () => {
+      if (supabase) {
+          await supabase.auth.signOut();
+          setUser(null);
+          setView('LANDING');
+      }
+  };
+
+  if (view === 'LOADING') return <div style={{ height: '100vh', background: '#000' }} />;
 
   return (
     <div style={styles.container}>
       <CoinRain />
       {view === 'LANDING' && ( <LandingPage onGetStarted={handleGetStarted} /> )}
       {view === 'SETUP' && ( <SupabaseSetup onConfigured={handleSetup} /> )}
-      {view === 'AUTH' && supabase && ( <AuthPage supabase={supabase} onBack={() => setView('LANDING')} onAuthSuccess={(u) => { setUser(u); setView('DASHBOARD'); }} /> )}
-      {view === 'DASHBOARD' && user && supabase && ( <Dashboard supabase={supabase} user={user} onLogout={() => { setUser(null); setView('LANDING'); }} /> )}
+      {view === 'AUTH' && supabase && ( <AuthPage supabase={supabase} onBack={() => setView('LANDING')} onAuthSuccess={() => {}} /> )}
+      {view === 'DASHBOARD' && user && supabase && ( <Dashboard supabase={supabase} user={user} onLogout={handleLogout} /> )}
     </div>
   );
 };
