@@ -1650,32 +1650,38 @@ const Dashboard = ({ user, supabase, onLogout }: { user: UserProfile, supabase: 
                 </div>
             </header>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1.5fr', gap: '24px', marginBottom: '40px' }}>
+            {/* Row 1: Key Metrics */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '24px', marginBottom: '24px' }}>
                 {[{ label: 'Total Income', val: stats.income, icon: <TrendingUp color="#4caf50" /> }, { label: 'Total Spend', val: stats.expense, icon: <Activity color="#f44336" /> }, { label: 'Net Liquidity', val: stats.balance, icon: <Shield color={GOLD_COLOR} /> }].map((item, i) => (
                     <div key={i} style={{ ...styles.glassPanel, padding: '32px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '24px' }}><span style={{ color: '#666', fontSize: '0.8rem', letterSpacing: '2px', textTransform: 'uppercase' }}>{item.label}</span>{item.icon}</div>
                         <div style={{ fontSize: '2rem', fontFamily: 'Playfair Display', color: '#fff' }}>{formatCurrency(item.val)}</div>
                     </div>
                 ))}
-                
-                {/* Protocol Advisor Panel (Top Right) */}
-                <div style={{ ...styles.glassPanel, padding: '32px', position: 'relative', overflow: 'hidden' }}>
-                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <Sparkles color={GOLD_COLOR} size={16} />
-                            <span style={{ color: GOLD_COLOR, fontSize: '0.8rem', letterSpacing: '2px', textTransform: 'uppercase', fontWeight: 600 }}>Advisor Insight</span>
+            </div>
+
+            {/* Row 2: Protocol Advisor Panel (Landscape) */}
+            <div style={{ ...styles.glassPanel, padding: '40px', marginBottom: '40px', position: 'relative', overflow: 'hidden', borderLeft: `4px solid ${GOLD_COLOR}` }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <div style={{ padding: '8px', background: `${GOLD_COLOR}11`, borderRadius: '50%' }}>
+                            <Sparkles color={GOLD_COLOR} size={20} />
                         </div>
-                        <button onClick={generateAdvice} style={{ background: 'transparent', border: 'none', color: '#666', cursor: 'pointer', fontSize: '0.7rem' }}>REFRESH</button>
-                     </div>
-                     <div style={{ fontSize: '0.85rem', color: '#ccc', lineHeight: 1.6, maxHeight: '80px', overflowY: 'auto' }}>
-                        {advice}
-                     </div>
-                     {stats.balance < currentUser.targetSavings && (
-                         <div style={{ marginTop: '16px', height: '4px', width: '100%', background: '#333', borderRadius: '2px' }}>
-                             <div style={{ width: `${stats.goalPercent}%`, height: '100%', background: '#f44336' }}></div>
-                         </div>
-                     )}
-                </div>
+                        <span style={{ color: GOLD_COLOR, fontSize: '0.9rem', letterSpacing: '2px', textTransform: 'uppercase', fontWeight: 600 }}>Advisor Insight</span>
+                    </div>
+                    <button onClick={generateAdvice} style={{ background: 'transparent', border: '1px solid #333', color: '#888', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', fontSize: '0.7rem' }}>REFRESH ANALYSIS</button>
+                    </div>
+                    <div style={{ fontSize: '1.1rem', color: '#e0e0e0', lineHeight: 1.8, fontFamily: 'Playfair Display', maxWidth: '90%' }}>
+                    {advice}
+                    </div>
+                    {stats.balance < currentUser.targetSavings && (
+                        <div style={{ marginTop: '24px', display: 'flex', alignItems: 'center', gap: '16px' }}>
+                            <span style={{ fontSize: '0.7rem', color: '#666', letterSpacing: '1px' }}>GOAL GAP</span>
+                            <div style={{ height: '4px', flex: 1, background: '#222', borderRadius: '2px' }}>
+                                <div style={{ width: `${stats.goalPercent}%`, height: '100%', background: '#f44336' }}></div>
+                            </div>
+                        </div>
+                    )}
             </div>
             
             {/* Wealth Target Bar */}
@@ -1827,123 +1833,125 @@ const Dashboard = ({ user, supabase, onLogout }: { user: UserProfile, supabase: 
 };
 
 const App = () => {
-  const [view, setView] = useState<ViewState>('LOADING');
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [supabase, setSupabase] = useState<any>(null);
+    const [view, setView] = useState<ViewState>('LANDING');
+    const [supabase, setSupabase] = useState<any>(null);
+    const [user, setUser] = useState<UserProfile | null>(null);
+    const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-      // 1. Check for stored credentials
-      const storedUrl = localStorage.getItem('wm_supa_url');
-      const storedKey = localStorage.getItem('wm_supa_key');
-      
-      if (storedUrl && storedKey) {
-          try {
-              const client = createClient(storedUrl, storedKey);
-              setSupabase(client);
-              
-              // 2. Set up Auth Listener immediately after init
-              client.auth.onAuthStateChange(async (event, session) => {
-                  if (session?.user) {
-                      // Fetch Profile
-                      const { data: profile } = await client.from('profiles').select('*').eq('id', session.user.id).single();
-                      
-                      let userProfile: UserProfile;
+    useEffect(() => {
+        // 1. Try to initialize Supabase from LocalStorage
+        const url = localStorage.getItem('wm_supa_url');
+        const key = localStorage.getItem('wm_supa_key');
 
-                      if (!profile) {
-                          // Create profile if missing (e.g. GitHub first login)
-                          const newProfile = {
-                              id: session.user.id,
-                              email: session.user.email,
-                              full_name: session.user.user_metadata?.full_name || 'Client',
-                              target_savings: 50000
-                          };
-                          await client.from('profiles').insert(newProfile);
-                          userProfile = { 
-                              id: newProfile.id,
-                              name: newProfile.full_name,
-                              email: newProfile.email || '',
-                              targetSavings: newProfile.target_savings,
-                              createdAt: new Date().toISOString() 
-                          };
-                      } else {
-                          userProfile = {
-                            id: session.user.id,
-                            name: profile.full_name,
-                            email: session.user.email || '',
-                            targetSavings: profile.target_savings,
-                            createdAt: session.user.created_at
-                        };
-                      }
-                      
-                      setUser(userProfile);
-                      setView('DASHBOARD');
-                  } else {
-                      setUser(null);
-                      setView('LANDING');
-                  }
-              });
+        if (url && key) {
+            const client = createClient(url, key);
+            setSupabase(client);
+            
+            // 2. Check Session
+            client.auth.getSession().then(({ data: { session } }) => {
+                if (session) {
+                    fetchProfile(client, session.user);
+                } else {
+                    setIsLoading(false);
+                }
+            });
 
-          } catch(e) {
-              console.error("Failed to init supabase", e);
-              setView('SETUP');
-          }
-      } else {
-          setView('LANDING');
-      }
-  }, []);
+            // 3. Listen for Auth Changes (OAuth redirect, Magic Link, etc)
+            const { data: { subscription } } = client.auth.onAuthStateChange(async (event, session) => {
+                if (event === 'SIGNED_IN' && session) {
+                    await fetchProfile(client, session.user);
+                } else if (event === 'SIGNED_OUT') {
+                    setUser(null);
+                    setView('AUTH');
+                }
+            });
 
-  const handleGetStarted = () => {
-      if (!supabase) {
-          setView('SETUP');
-      } else {
-          // If we have supabase but no user, auth state change handles it, 
-          // but we can force view if needed
-          if (!user) setView('AUTH');
-          else setView('DASHBOARD');
-      }
-  };
+            return () => subscription.unsubscribe();
+        } else {
+            setIsLoading(false);
+        }
+    }, []);
 
-  const handleSetup = (client: any) => {
-      setSupabase(client);
-      // Re-trigger auth listener setup if possible or just manual set
-      client.auth.onAuthStateChange(async (event, session) => {
-         if (session?.user) {
-             // Logic repeated for safety
-             const { data: profile } = await client.from('profiles').select('*').eq('id', session.user.id).single();
-             setUser({
-                 id: session.user.id,
-                 name: profile?.full_name || 'Client',
-                 email: session.user.email,
-                 targetSavings: profile?.target_savings || 50000,
-                 createdAt: session.user.created_at
-             });
-             setView('DASHBOARD');
-         } else {
-             setView('AUTH');
-         }
-      });
-      setView('AUTH');
-  };
-  
-  const handleLogout = async () => {
-      if (supabase) {
-          await supabase.auth.signOut();
-          setUser(null);
-          setView('LANDING');
-      }
-  };
+    const fetchProfile = async (client: any, authUser: any) => {
+        setIsLoading(true);
+        // Check if profile exists
+        let { data, error } = await client.from('profiles').select('*').eq('id', authUser.id).single();
+        
+        if (!data) {
+            // Create default profile if missing (e.g. first Github login)
+            const newProfile = {
+                id: authUser.id,
+                email: authUser.email,
+                full_name: authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Client',
+                target_savings: 50000
+            };
+            const { error: insertErr } = await client.from('profiles').insert([newProfile]);
+            if (!insertErr) {
+                data = { ...newProfile, targetSavings: 50000, createdAt: new Date().toISOString() };
+            }
+        } 
 
-  if (view === 'LOADING') return <div style={{ height: '100vh', background: '#000' }} />;
+        // Map DB snake_case to CamelCase if fetched from DB
+        const mappedUser = {
+            id: authUser.id, // Ensure ID comes from Auth User to be safe
+            name: data?.full_name || data?.name || 'Client',
+            email: authUser.email || '',
+            targetSavings: data?.target_savings || 50000,
+            createdAt: data?.created_at || new Date().toISOString()
+        };
 
-  return (
-    <div style={styles.container}>
-      <CoinRain />
-      {view === 'LANDING' && ( <LandingPage onGetStarted={handleGetStarted} /> )}
-      {view === 'SETUP' && ( <SupabaseSetup onConfigured={handleSetup} /> )}
-      {view === 'AUTH' && supabase && ( <AuthPage supabase={supabase} onBack={() => setView('LANDING')} onAuthSuccess={() => {}} /> )}
-      {view === 'DASHBOARD' && user && supabase && ( <Dashboard supabase={supabase} user={user} onLogout={handleLogout} /> )}
-    </div>
-  );
+        setUser(mappedUser);
+        setView('DASHBOARD');
+        setIsLoading(false);
+    };
+
+    const handleGetStarted = () => {
+        if (supabase) {
+            setView('AUTH');
+        } else {
+            setView('SETUP');
+        }
+    };
+
+    const handleSetupConfigured = (client: any) => {
+        setSupabase(client);
+        setView('AUTH');
+    };
+
+    if (isLoading) {
+        return (
+            <div style={{ height: '100vh', width: '100%', background: '#050505', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div className="spinner"></div>
+                <style>{`.spinner { width: 24px; height: 24px; border: 2px solid #D4AF37; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }`}</style>
+            </div>
+        );
+    }
+
+    return (
+        <div style={styles.container}>
+            <CoinRain />
+            
+            {view === 'LANDING' && <LandingPage onGetStarted={handleGetStarted} />}
+            
+            {view === 'SETUP' && <SupabaseSetup onConfigured={handleSetupConfigured} />}
+            
+            {view === 'AUTH' && supabase && (
+                <AuthPage 
+                    supabase={supabase} 
+                    onAuthSuccess={(u) => { setUser(u); setView('DASHBOARD'); }} 
+                    onBack={() => setView('LANDING')} 
+                />
+            )}
+            
+            {view === 'DASHBOARD' && user && supabase && (
+                <Dashboard 
+                    user={user} 
+                    supabase={supabase} 
+                    onLogout={() => supabase.auth.signOut()} 
+                />
+            )}
+        </div>
+    );
 };
 
 const root = createRoot(document.getElementById('root')!);
